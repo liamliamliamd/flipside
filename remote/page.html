@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="color-scheme" content="light dark">
+<title>Flipside</title>
+<style>
+  :root { --bg: #e9e6e0; --ink: #2b2925; --dim: #6b665d; --pill: #fffc }
+  @media (prefers-color-scheme: dark) { :root { --bg: #17181a; --ink: #f0eee9; --dim: #9b978f; --pill: #ffffff1c } }
+  * { box-sizing: border-box; margin: 0 }
+  body { min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 28px;
+         padding: 24px; background: var(--bg); color: var(--ink); font: 17px/1.4 -apple-system, system-ui, sans-serif; text-align: center }
+  #s { --w: min(72vw, 40vh, 300px); width: var(--w); aspect-ratio: 440 / 710; border: 0; padding: 0; background: url(switch.webp) 100% 0 / 800% 100% no-repeat;
+           cursor: pointer; filter: drop-shadow(0 10px 22px #0005); -webkit-tap-highlight-color: transparent; touch-action: manipulation }
+  #s:focus-visible { outline: 3px solid #2a62f0; outline-offset: 8px; border-radius: 12px }
+  #s:disabled { cursor: default }
+  nav { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px }
+  nav:empty { display: none }
+  nav button { all: unset; display: flex; align-items: center; gap: 8px; padding: 9px 15px; border-radius: 99px; font-size: 15px; font-weight: 500; color: var(--dim); cursor: pointer; -webkit-tap-highlight-color: transparent }
+  nav button[aria-pressed=true] { background: var(--pill); color: var(--ink) }
+  nav button:focus-visible { outline: 2px solid #2a62f0 }
+  nav i { width: 8px; height: 8px; border-radius: 50%; background: #9a958c }
+  nav .mullvad { background: #e08a00 }
+  nav .tailscale { background: #3f7bff }
+  h1 { font-size: 22px; font-weight: 600 }
+  a { padding: 13px 26px; border-radius: 99px; background: var(--ink); color: var(--bg); font-weight: 600; text-decoration: none; -webkit-tap-highlight-color: transparent }
+  a:focus-visible { outline: 3px solid #2a62f0; outline-offset: 4px }
+  a.off { visibility: hidden }
+  p { color: var(--dim); min-height: 1.4em }
+</style>
+<nav id="n" aria-label="Macs"></nav>
+<button id="s" role="switch" aria-label="VPN switch, on for Mullvad" disabled></button>
+<div role="status"><h1 id="t">Connecting…</h1><p id="d"></p></div>
+<a id="r" class="off" target="_blank" rel="noopener">Open TailRemote</a>
+<script>
+  const s = document.getElementById('s'), t = document.getElementById('t'), d = document.getElementById('d'), n = document.getElementById('n'), r = document.getElementById('r')
+  const name = { mullvad: 'Mullvad', tailscale: 'Tailscale' }
+  let frame = 7, target = 7, timer, side, wanted, wantedAt = 0, all = [], id = localStorage.device, drawn, mac, seen = Date.now()
+  const draw = () => s.style.backgroundPositionX = frame / 7 * 100 + '%'
+  function lever(to) {
+    target = to; clearInterval(timer)
+    timer = setInterval(() => { if (frame === target) return clearInterval(timer); frame += target > frame ? 1 : -1; draw() }, 1000 / 60)
+  }
+  function show(now, moving, remote) {
+    // It only answers while the Mac is on Tailscale.
+    const open = remote && now === 'tailscale' && !moving
+    r.className = open ? '' : 'off'; if (open) r.href = remote
+    side = now; s.disabled = false; s.setAttribute('aria-checked', now === 'mullvad')
+    lever(now === 'mullvad' ? 0 : now === 'tailscale' ? 7 : 3)
+    t.textContent = now === 'off' ? 'Both off' : moving ? `Switching to ${name[now]}…` : name[now]
+    d.textContent = moving ? 'This takes a few seconds.' : { mullvad: 'Tap to make it reachable over Tailscale.', tailscale: 'Reachable over Tailscale.', off: 'Tap to turn Tailscale on.' }[now]
+  }
+  function list() {
+    const key = JSON.stringify([all, id])
+    if (key === drawn) return
+    drawn = key
+    n.replaceChildren(...(all.length < 2 && all[0]?.id === id ? [] : all.map(m => {
+      const b = document.createElement('button'), dot = document.createElement('i')
+      dot.className = m.side; b.append(dot, m.name); b.setAttribute('aria-pressed', m.id === id)
+      b.setAttribute('aria-label', `${m.name}, ${name[m.side] ?? 'both off'}`)
+      b.onclick = () => { id = localStorage.device = m.id; mac = m.name; wanted = null; seen = Date.now(); list(); show(m.side, m.moving, m.remote) }
+      return b
+    })))
+  }
+  function lost(what) { t.textContent = what; d.textContent = 'It may be asleep or offline. Still trying.'; s.disabled = true; r.className = 'off' }
+  async function ask(path, options) {
+    const r = await fetch(path, { ...options, signal: AbortSignal.timeout(6000) })
+    if (!r.ok) throw r
+    return r
+  }
+  async function poll() {
+    try {
+      all = await (await ask('devices')).json()
+      // A Mac can go quiet for a moment while it switches. Never move on to another by itself: a tap could flip the wrong one.
+      id ??= all[0].id
+      const now = all.find(m => m.id === id)
+      if (now) { seen = Date.now(); mac = now.name }
+      else if (Date.now() - seen > 20000) lost('Can’t reach ' + (mac ?? 'that Mac'))
+      list()
+      // Right after a tap, the Mac may not have caught up yet.
+      if (now && (!wanted || now.side === wanted || Date.now() - wantedAt > 6000)) { wanted = null; show(now.side, now.moving, now.remote) }
+    } catch {
+      // The connection can pause for a moment while the Mac switches.
+      if (Date.now() - wantedAt > 20000) lost('Can’t reach the Mac')
+    }
+    setTimeout(poll, 1500)
+  }
+  s.onclick = async () => {
+    wanted = side === 'tailscale' ? 'mullvad' : 'tailscale'; wantedAt = Date.now(); show(wanted, true)
+    try { await ask('flip?device=' + encodeURIComponent(id), { method: 'POST', headers: { 'X-Flipside': wanted } }) } catch { wanted = null; wantedAt = 0 }
+  }
+  draw(); poll()
+</script>
+</html>

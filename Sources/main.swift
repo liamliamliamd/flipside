@@ -66,7 +66,9 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     private func openSetup() {
         if setupWindow == nil {
-            let w = NSWindow(contentViewController: NSHostingController(rootView: SetupView(model: setup, choose: { [weak self] ip in self?.choose(ip) })))
+            let w = NSWindow(contentViewController: NSHostingController(rootView: SetupView(model: setup, choose: { [weak self] ip in self?.choose(ip) }, pauseMullvad: { [weak self] in
+                log("setup: pausing Mullvad"); self?.engine.pauseMullvad()
+            })))
             w.styleMask = [.titled, .closable]; w.title = "Flipside"; w.isReleasedWhenClosed = false; w.center(); setupWindow = w
             linkWatch = remote.$link.receive(on: RunLoop.main).sink { [weak self] in self?.setup.link = $0; self?.advance() }
             skipWatch = setup.$skipped.receive(on: RunLoop.main).sink { [weak self] _ in self?.advance() }

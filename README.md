@@ -48,7 +48,7 @@ curl -fsSL https://raw.githubusercontent.com/liamliamliamd/flipside/main/install
 This installs Flipside and opens it. A setup window then checks each thing you need and continues by itself as soon as it's ready:
 
 1. [Mullvad VPN](https://mullvad.net/download/vpn/macos), signed in
-2. [Tailscale](https://tailscale.com/download/mac), signed in
+2. [Tailscale](https://tailscale.com/download/mac), signed in. It can't connect while Mullvad is on, so setup offers to pause Mullvad. Your real IP address is visible until Tailscale is ready.
 3. Tailscale's [Mullvad add-on](https://tailscale.com/kb/1258/mullvad-exit-nodes), turned on for this Mac
 4. [TailRemote](https://tailremote.com), if you want it
 5. Your phone: sign in once, then scan the code

@@ -1,9 +1,10 @@
 import CoreImage.CIFilterBuiltins
 import SwiftUI
 
-/// What is ready on this Mac. Engine fills it in without changing anything.
+/// What is ready on this Mac.
 struct SetupFacts: Equatable {
     var mullvadInstalled = false, mullvadSignedIn = false, mullvadHasTime = true
+    var mullvadOn = false
     var tailscaleInstalled = false, tailscaleOn = false
     var hasCities = false, hasLocation = false
     var tailRemoteInstalled = false, tailRemoteReady = false
@@ -35,7 +36,7 @@ final class SetupModel: ObservableObject {
 
 struct SetupView: View {
     @ObservedObject var model: SetupModel
-    let choose: (String) -> Void
+    let choose: (String) -> Void, pauseMullvad: () -> Void
     @State private var frame = 3
 
     private static let photos: [NSImage] = (0...7).compactMap { Bundle.main.url(forResource: "f\($0)", withExtension: "png").flatMap(NSImage.init(contentsOf:)) }
@@ -99,6 +100,13 @@ struct SetupView: View {
             else { ask("Your Mullvad account has no time left.", "Add Time", "https://mullvad.net/account") }
         case .tailscale:
             if !f.tailscaleInstalled { ask("Install Tailscale.", "Get Tailscale", "https://tailscale.com/download/mac") }
+            else if f.mullvadOn {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Tailscale can't connect while Mullvad is on. Pause Mullvad to sign in. Your real IP address is visible until Tailscale is ready, then Flipside hides it again.")
+                        .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Button("Pause Mullvad", action: pauseMullvad).keyboardShortcut(.defaultAction)
+                }
+            }
             else { ask("Sign in and turn it on. It doesn't have to stay on after this.", "Open Tailscale", app: "Tailscale") }
         case .location:
             if !f.hasCities { ask("Turn on the Mullvad add-on for this Mac in Tailscale.", "Show Me How", "https://tailscale.com/kb/1258/mullvad-exit-nodes") }

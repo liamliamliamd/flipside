@@ -18,7 +18,8 @@ final class Engine {
     /// False if either app was removed since setup.
     var hasBoth: Bool { !mac.ts.isEmpty && !mac.mv.isEmpty }
 
-    /// Looks at what is ready. Changes nothing except which location Flipside will use, if there is none yet.
+    /// Looks at what is ready. Picks the closest location if there is none yet, and starts using it as soon as
+    /// Tailscale can, unless Mullvad is on: whoever paused Mullvad to sign in shouldn't stay exposed until setup ends.
     func checkSetup(_ done: @escaping (SetupFacts) -> Void) {
         DispatchQueue.global().async {
             var f = SetupFacts()
@@ -29,6 +30,8 @@ final class Engine {
                 let format = DateFormatter(); format.locale = Locale(identifier: "en_US_POSIX"); format.dateFormat = "yyyy-MM-dd HH:mm:ss xxx"
                 if let end = format.date(from: line.dropFirst(11).trimmingCharacters(in: .whitespaces)) { f.mullvadHasTime = end > Date() }
             }
+            let mullvad = self.mac.mullvad(["status", "--json"], timeout: 5).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }?["state"] as? String
+            f.mullvadOn = mullvad != nil && mullvad != "disconnected"
             f.tailscaleInstalled = !self.mac.ts.isEmpty
             let status = self.mac.tailscale(["status", "--json"], timeout: 8).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
             f.tailscaleOn = status?["BackendState"] as? String == "Running"
@@ -46,11 +49,17 @@ final class Engine {
                 }
             }
             f.hasLocation = UserDefaults.standard.string(forKey: "exitNode") != nil
+            if f.tailscaleOn, f.hasCities, !f.mullvadOn, status?["ExitNodeStatus"] == nil, let node = UserDefaults.standard.string(forKey: "exitNode") {
+                Flipside.log("setup: hiding the IP address through Tailscale")
+                _ = self.mac.tailscale(["set", "--exit-node=\(node)"], timeout: 8)
+            }
             f.tailRemoteInstalled = FileManager.default.fileExists(atPath: "/Applications/TailRemote.app")
             f.tailRemoteReady = self.tailRemote() != nil
             DispatchQueue.main.async { done(f) }
         }
     }
+
+    func pauseMullvad() { DispatchQueue.global().async { _ = self.mac.mullvad(["disconnect"], timeout: 5) } }
 
     func start() {
         mac.hold(false); startWatchdog()

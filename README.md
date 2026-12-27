@@ -43,7 +43,7 @@ It also covers the opposite mistake: leaving home with the Mac on Mullvad, where
 
 You need macOS 13 or later, [Mullvad VPN](https://mullvad.net/download/vpn/macos), and [Tailscale](https://tailscale.com/download/mac) with the [Mullvad add-on](https://tailscale.com/kb/1258/mullvad-exit-nodes), both signed in.
 
-**In Terminal**
+**The easy way**, in Terminal:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/liamliamliamd/flipside/main/install.sh | bash
@@ -57,9 +57,10 @@ It checks that both VPNs are ready, lets you pick a city, and installs the lates
 2. Open it. Flipside isn't notarized by Apple, so macOS blocks it the first time. To allow it, go to **System Settings → Privacy & Security** and click **Open Anyway**.
 3. Pick a Tailscale location and click **Start Flipside**. Nothing changes until you do.
 
-**Or build it yourself**
+<details>
+<summary><b>For developers: build it from source</b></summary>
 
-With Xcode's command line tools, and [Go](https://go.dev/dl/) for the web page:
+You need Xcode's command line tools, and [Go](https://go.dev/dl/) for the web page. The first build takes a few minutes.
 
 ```sh
 git clone https://github.com/liamliamliamd/flipside.git
@@ -67,7 +68,9 @@ cd flipside
 ./build.sh
 ```
 
-This installs Flipside in `/Applications`.
+This installs Flipside in `/Applications` and opens it.
+
+</details>
 
 **Uninstall**
 

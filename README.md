@@ -4,7 +4,7 @@
 
 # Flipside
 
-**Automatic failover between Tailscale and Mullvad, in the shape of a light switch.**
+**Left your Mac on the wrong VPN? Flip it back to Tailscale from your phone, then remote in.**
 
 [![Build](https://github.com/liamliamliamd/flipside/actions/workflows/build.yml/badge.svg)](https://github.com/liamliamliamd/flipside/actions/workflows/build.yml)
 ![macOS 13+](https://img.shields.io/badge/macOS-13%2B-black)
@@ -15,22 +15,22 @@
 
 ## Why
 
-A Tailscale exit node gives a Mac two things at once: remote access, through tools like [TailRemote](https://github.com/LewisOrton/tailremote), and a private Mullvad IP address. It is also a single point of failure. If Tailscale stops, traffic goes back to the normal connection without warning, and the real IP address is exposed.
+I use [TailRemote](https://github.com/LewisOrton/tailremote) to control my Mac from anywhere. It connects through Tailscale, so it only works while Tailscale is on. If I leave home with the Mac on the Mullvad app instead, I'm locked out until I get back.
 
-The Mullvad app is a good backup, but the two VPNs conflict when they run together, and someone has to notice the problem and switch by hand. Flipside does both jobs. It watches the active VPN, moves to the other one when it fails, and returns to Tailscale afterwards so the Mac can be reached again.
-
-It also covers the opposite mistake: leaving home with the Mac on Mullvad, where Tailscale can't reach it. Flipside keeps a small web page on your tailnet that works on either VPN, so you can switch the Mac back to Tailscale from your phone and connect as usual. If the Mac runs TailRemote, the page links straight to it.
+Flipside fixes that. It puts a light switch on a private web page that stays reachable **even while Tailscale is off on the Mac**. Open it on your phone, flip the switch, and tap **Open TailRemote** a few seconds later.
 
 <div align="center">
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/flow-dark.png">
-  <img src="docs/flow-light.png" width="760" alt="If Tailscale drops, Flipside switches to Mullvad. It returns to Tailscale on a timer, or when you are away.">
-</picture>
+<img src="docs/page.png" width="560" alt="The page on a phone. On the left the Mac is on Mullvad. On the right it is back on Tailscale, with a button to open TailRemote.">
 </div>
+
+It works the other way around too. With a Mullvad exit node, Tailscale gives the Mac a private IP address, but if Tailscale drops, the real one is exposed without warning. Flipside notices, moves to the Mullvad app, and goes back to Tailscale afterwards so you can connect again.
+
+TailRemote is what I built it for, but it helps with anything that reaches your Mac over Tailscale, like SSH or screen sharing.
 
 ## Features
 
-- **Remote rescue.** Left the Mac on Mullvad? Open the switch on your phone and flip it back to Tailscale. One page lists every Mac that runs Flipside.
+- **Remote rescue.** Turn Tailscale back on from your phone when the Mac is on Mullvad. One page lists every Mac that runs Flipside.
+- **TailRemote button.** If the Mac runs TailRemote, the page links straight to it once Tailscale is back.
 - **Automatic failover** in both directions, checked against real traffic and not only the VPN's own status.
 - **Lockdown.** If neither VPN works, all traffic is blocked until Mullvad works again. Turn it off in Settings if you would rather stay online.
 - **Returns to Tailscale** about two minutes after a drop, or when nobody has used the Mac for 10 minutes. If Tailscale keeps failing, it waits longer between tries.
@@ -72,6 +72,14 @@ This installs Flipside in `/Applications` and opens it.
 
 </details>
 
+**Set up your phone**
+
+1. On the Mac, open Flipside's **Settings → Web page** and turn on **Switch from other devices**.
+2. Click **Sign In…** and approve the new device with your usual Tailscale account.
+3. On your phone, with Tailscale on, open **http://flipside**.
+
+Turn on **Open at login** in Settings as well, so the page comes back after a restart.
+
 **Uninstall**
 
 ```sh
@@ -95,7 +103,16 @@ This removes the app, its settings and its log. Mullvad and Tailscale stay as th
 
 ## How it works
 
+<div align="center">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/flow-dark.png">
+  <img src="docs/flow-light.png" width="760" alt="If Tailscale drops, Flipside switches to Mullvad. It returns to Tailscale on a timer, or when you are away.">
+</picture>
+</div>
+
 Flipside controls the official `tailscale` and `mullvad` command line tools. It does not install a network extension or need administrator access.
+
+**The web page.** When the Mac is on Mullvad, its usual Tailscale address is gone, so the page can't use it. A small helper joins the tailnet as a second device, using Tailscale's [userspace networking](https://tailscale.com/kb/1112/userspace-networking). It never touches the system's routes, so it runs alongside either VPN. The page only answers devices signed in as the same Tailscale user, and it can choose a VPN but not turn both off. The first Mac gets the address `http://flipside`, and any others are at `http://flipside-<name of the Mac>`. Helpers find each other, so every page lists all the Macs and can switch any of them.
 
 **Detecting a drop.** Every second it checks the active VPN's status and, for Tailscale, whether the system route still goes through it. Mullvad's status changes are also streamed as they happen. About every 15 seconds it confirms with Mullvad that traffic really leaves through one of its servers. If traffic is exposed on two checks in a row, or nothing gets through on three, that counts as a drop.
 
@@ -104,8 +121,6 @@ Flipside controls the official `tailscale` and `mullvad` command line tools. It 
 **When neither works.** In lockdown, Flipside leaves Mullvad trying to connect, which blocks all other traffic. It retries Mullvad every 30 seconds, but not Tailscale, because that would mean unblocking first. Choose **Unblock Internet** in the menu bar to get back online, for example to sign in to hotel Wi-Fi. With lockdown off, both VPNs are turned off instead, and Flipside tries again every 2 minutes.
 
 **If Flipside stops.** A separate watchdog process restores the internet if Flipside crashes or hangs while traffic is blocked. Quitting Flipside or restarting the Mac also ends the block.
-
-**The web page.** When the Mac is on Mullvad, its usual Tailscale address is gone, so the page can't use it. A small helper joins the tailnet as a second device, using Tailscale's [userspace networking](https://tailscale.com/kb/1112/userspace-networking). It never touches the system's routes, so it runs alongside either VPN. The page only answers devices signed in as the same Tailscale user, and it can choose a VPN but not turn both off. The first Mac gets the address `http://flipside`, and any others are at `http://flipside-<name of the Mac>`. Helpers find each other, so every page lists all the Macs and can switch any of them.
 
 ## Known limits
 

@@ -54,7 +54,7 @@ P
 xattr -cr "$A"; codesign --force -s - "$A"
 }
 install() {
-  pkill -x Flipside; for i in {1..20}; do pgrep -x Flipside >/dev/null || break; sleep 0.5; done
+  pkill -x Flipside || true; for i in {1..20}; do pgrep -x Flipside >/dev/null || break; sleep 0.5; done
   rm -rf "/Applications/Flipside.app"; ditto "$A" "/Applications/Flipside.app"
 }
 step "Packing it up" pack

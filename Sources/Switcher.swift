@@ -307,7 +307,11 @@ final class Switcher {
         started = true; awayAfter = m.now + 600
         side = Side(rawValue: store.string(forKey: "side") ?? "") ?? .tailscale
         if store.bool(forKey: "off") { paused = true; show(nil); m.log("started with both off"); return }
-        for s in [Side.mullvad, .tailscale] where isOK(s) { side = s; show(s); m.log("started on \(s.name)"); return }
+        for s in [Side.mullvad, .tailscale] where isOK(s) {
+            side = s; show(s); m.log("started on \(s.name)")
+            if s == .mullvad { _ = m.tailscale(["down", "--accept-risk=all"], timeout: 6) }     // it may be on too, after setup
+            return
+        }
         move(to: side)
     }
 

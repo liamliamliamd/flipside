@@ -15,22 +15,40 @@ final class Engine {
     var onBlocked: (Bool) -> Void = { _ in }
     var onMoving: (Bool) -> Void = { _ in }
 
-    /// What the user still has to install, if anything.
-    var missing: String? { mac.ts.isEmpty ? "Tailscale" : mac.mv.isEmpty ? "Mullvad VPN" : nil }
+    /// False if either app was removed since setup.
+    var hasBoth: Bool { !mac.ts.isEmpty && !mac.mv.isEmpty }
 
-    /// Looks without changing anything. An exit node already in use counts as the chosen location.
-    func checkSetup(_ done: @escaping (SetupState) -> Void) {
+    /// Looks at what is ready. Changes nothing except which location Flipside will use, if there is none yet.
+    func checkSetup(_ done: @escaping (SetupFacts) -> Void) {
         DispatchQueue.global().async {
-            var s = SetupState()
-            let status = self.mac.tailscale(["status", "--json", "--peers=false"], timeout: 5).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
-            s.tailscale = status?["BackendState"] as? String == "Running"
-            if let ip = ((status?["ExitNodeStatus"] as? [String: Any])?["TailscaleIPs"] as? [String])?.first?.split(separator: "/").first {
-                UserDefaults.standard.set(String(ip), forKey: "exitNode")
-            }
-            s.location = UserDefaults.standard.string(forKey: "exitNode") != nil
+            var f = SetupFacts()
+            f.mullvadInstalled = !self.mac.mv.isEmpty
             let account = self.mac.mullvad(["account", "get"], timeout: 5).map { String(decoding: $0, as: UTF8.self) } ?? ""
-            s.mullvad = account.contains("Mullvad account:")
-            DispatchQueue.main.async { done(s) }
+            f.mullvadSignedIn = account.contains("Mullvad account:")
+            if let line = account.split(separator: "\n").first(where: { $0.hasPrefix("Expires at:") }) {
+                let format = DateFormatter(); format.locale = Locale(identifier: "en_US_POSIX"); format.dateFormat = "yyyy-MM-dd HH:mm:ss xxx"
+                if let end = format.date(from: line.dropFirst(11).trimmingCharacters(in: .whitespaces)) { f.mullvadHasTime = end > Date() }
+            }
+            f.tailscaleInstalled = !self.mac.ts.isEmpty
+            let status = self.mac.tailscale(["status", "--json"], timeout: 8).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+            f.tailscaleOn = status?["BackendState"] as? String == "Running"
+            if f.tailscaleOn {
+                let servers = (status?["Peer"] as? [String: [String: Any]] ?? [:]).values.filter { ($0["DNSName"] as? String)?.contains(".mullvad.ts.net") == true }
+                let ip = { (p: [String: Any]) in (p["TailscaleIPs"] as? [String])?.first }
+                f.hasCities = !servers.isEmpty
+                if let used = ((status?["ExitNodeStatus"] as? [String: Any])?["TailscaleIPs"] as? [String])?.first?.split(separator: "/").first.map(String.init),
+                   servers.contains(where: { ip($0) == used }) {
+                    UserDefaults.standard.set(used, forKey: "exitNode")
+                } else if f.hasCities, UserDefaults.standard.string(forKey: "exitNode") == nil {
+                    // Tailscale knows which one is closest.
+                    let said = self.mac.tailscale(["exit-node", "suggest"], timeout: 10).map { String(decoding: $0, as: UTF8.self) } ?? ""
+                    if let near = servers.first(where: { said.contains(($0["DNSName"] as! String).dropLast()) }), let ip = ip(near) { UserDefaults.standard.set(ip, forKey: "exitNode") }
+                }
+            }
+            f.hasLocation = UserDefaults.standard.string(forKey: "exitNode") != nil
+            f.tailRemoteInstalled = FileManager.default.fileExists(atPath: "/Applications/TailRemote.app")
+            f.tailRemoteReady = self.tailRemote() != nil
+            DispatchQueue.main.async { done(f) }
         }
     }
 

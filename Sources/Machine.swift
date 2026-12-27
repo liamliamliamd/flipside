@@ -16,8 +16,9 @@ func log(_ s: String) {
 /// This Mac: runs the command line tools and looks at the network.
 final class Mac: Machine {
     private static func find(_ paths: [String]) -> String { paths.first(where: FileManager.default.isExecutableFile) ?? "" }
-    let ts = find(["/usr/local/bin/tailscale", "/opt/homebrew/bin/tailscale", "/Applications/Tailscale.app/Contents/MacOS/Tailscale"])
-    let mv = find(["/usr/local/bin/mullvad", "/Applications/Mullvad VPN.app/Contents/Resources/mullvad"])
+    // Looked up each time, since setup may be waiting for them to be installed.
+    var ts: String { Mac.find(["/usr/local/bin/tailscale", "/opt/homebrew/bin/tailscale", "/Applications/Tailscale.app/Contents/MacOS/Tailscale"]) }
+    var mv: String { Mac.find(["/usr/local/bin/mullvad", "/Applications/Mullvad VPN.app/Contents/Resources/mullvad"]) }
 
     private let lock = NSLock()
     private var _interrupted = false

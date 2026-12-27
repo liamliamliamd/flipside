@@ -6,7 +6,7 @@ enum Prefs {
     static let d = UserDefaults.standard
     static func register() {
         d.register(defaults: ["topBar": false, "onTop": false, "dock": true, "sound": true, "width": 220.0,
-                             "autoReturn": true, "awayReturn": true, "remote": false, "lockdown": true])
+                             "autoReturn": true, "awayReturn": false, "remote": false, "lockdown": true])
     }
     static var topBar: Bool { d.bool(forKey: "topBar") }
     static var onTop: Bool { d.bool(forKey: "onTop") }
@@ -31,7 +31,7 @@ struct SettingsView: View {
     @AppStorage("sound") private var sound = true
     @AppStorage("width") private var width = 220.0
     @AppStorage("autoReturn") private var autoReturn = true
-    @AppStorage("awayReturn") private var awayReturn = true
+    @AppStorage("awayReturn") private var awayReturn = false
     @AppStorage("lockdown") private var lockdown = true
     @AppStorage("remote") private var remoteOn = false
     @State private var login = SMAppService.mainApp.status == .enabled

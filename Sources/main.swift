@@ -1,4 +1,6 @@
 import AppKit
+import Combine
+import ServiceManagement
 import SwiftUI
 
 /// Borderless windows refuse keyboard focus unless told otherwise.
@@ -8,7 +10,8 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let engine = Engine()
     private var window: PlateWindow!, view: PlateView!, settings: NSWindow?, setupWindow: NSWindow?
     private let setup = SetupModel()
-    private var setupTimer: Timer?, running = false
+    private var setupTimer: Timer?, running = false, busy = false
+    private var linkWatch: AnyCancellable?, skipWatch: AnyCancellable?
     private var status: NSStatusItem!
     private var side: Side?
     private let live = LiveState(), remote = Remote()
@@ -16,11 +19,6 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func applicationDidFinishLaunching(_ n: Notification) {
         Prefs.register()
-        if let app = engine.missing {
-            let a = NSAlert(); a.messageText = "\(app) isn't installed"
-            a.informativeText = "Flipside switches between the Tailscale and Mullvad VPN apps, so it needs both."
-            a.runModal(); NSApp.terminate(nil); return
-        }
         view = PlateView(frame: NSRect(x: 0, y: 0, width: 220, height: 355))
         window = PlateWindow(contentRect: view.frame, styleMask: .borderless, backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false; window.contentView = view; window.title = "Flipside"
@@ -53,43 +51,69 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         begin()
     }
 
-    // MARK: First run
+    // MARK: Setup
 
     /// Starts switching, or shows what is missing first. A Mac that isn't set up must be left alone:
     /// Flipside would take it for a drop, and block the internet.
     private func begin() {
-        if Prefs.d.bool(forKey: "setUp") || Prefs.d.string(forKey: "side") != nil && Prefs.d.string(forKey: "exitNode") != nil { return run() }
-        openSetup()
+        let known = Prefs.d.bool(forKey: "setUp") || Prefs.d.string(forKey: "side") != nil && Prefs.d.string(forKey: "exitNode") != nil
+        if known, engine.hasBoth { run() } else { openSetup() }
     }
     private func run() {
         guard !running else { return }
         running = true; Prefs.d.set(true, forKey: "setUp")
-        setupTimer?.invalidate(); setupWindow?.close(); setupWindow = nil
         engine.start(); remote.set(on: Prefs.remote)
     }
     private func openSetup() {
         if setupWindow == nil {
-            log("waiting for setup")
-            let view = SetupView(model: setup, open: { name in NSWorkspace.shared.open(URL(fileURLWithPath: "/Applications/\(name).app")) },
-                                 choose: { ip in if !ip.isEmpty { Prefs.d.set(ip, forKey: "exitNode") } else { Prefs.d.removeObject(forKey: "exitNode") } },
-                                 start: { [weak self] in self?.run() })
-            let w = NSWindow(contentViewController: NSHostingController(rootView: view))
-            w.styleMask = [.titled, .closable]; w.title = "Set Up Flipside"; w.isReleasedWhenClosed = false; w.center(); setupWindow = w
-            checkSetup(); setupTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in self?.checkSetup() }
+            let w = NSWindow(contentViewController: NSHostingController(rootView: SetupView(model: setup, choose: { [weak self] ip in self?.choose(ip) })))
+            w.styleMask = [.titled, .closable]; w.title = "Flipside"; w.isReleasedWhenClosed = false; w.center(); setupWindow = w
+            linkWatch = remote.$link.receive(on: RunLoop.main).sink { [weak self] in self?.setup.link = $0; self?.advance() }
+            skipWatch = setup.$skipped.receive(on: RunLoop.main).sink { [weak self] _ in self?.advance() }
+        }
+        setup.finished = running
+        if !running, setupTimer == nil {
+            log("waiting for setup"); checkSetup()
+            setupTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in self?.checkSetup() }
         }
         NSApp.activate(ignoringOtherApps: true); setupWindow?.makeKeyAndOrderFront(nil)
     }
+    private func choose(_ ip: String) {
+        guard let p = setup.places.first(where: { $0.ip == ip }) else { return }
+        Prefs.d.set(ip, forKey: "exitNode"); setup.facts.hasLocation = true
+        if running { engine.use(p) }
+        advance()
+    }
+    private var checking: Bool { setupTimer != nil }
     private func checkSetup() {
-        engine.checkSetup { [weak self] s in
-            guard let self, !self.running else { return }
-            if self.setup.state != s { self.setup.state = s; log("setup: tailscale \(s.tailscale), mullvad \(s.mullvad), location \(s.location)") }
-            if s.tailscale, self.setup.places.isEmpty {
+        guard !busy else { return }
+        busy = true
+        engine.checkSetup { [weak self] f in
+            guard let self else { return }
+            self.busy = false
+            guard !self.running else { return }
+            if self.setup.facts != f { self.setup.facts = f; log("setup: \(self.setup.current.map { "\($0)" } ?? "all ready")") }
+            if f.hasCities, self.setup.places.isEmpty {
                 self.engine.places { list, current in
                     self.setup.places = list
                     self.setup.chosen = list.first { $0.country + "/" + $0.city == current }?.ip ?? ""
                 }
             }
+            self.advance()
         }
+    }
+    /// Goes on by itself once the next step is ready.
+    private func advance() {
+        guard checking, !running else { return }
+        if setup.isDone(.mullvad), setup.isDone(.tailscale), setup.isDone(.location), !setup.skipped.contains(.phone), Remote.available, !Prefs.remote {
+            Prefs.d.set(true, forKey: "remote"); remote.set(on: true)       // doesn't touch the VPNs
+        }
+        if setup.skipped.contains(.phone), Prefs.remote { Prefs.d.set(false, forKey: "remote"); remote.set(on: false) }
+        guard setup.current == nil else { return }
+        setupTimer?.invalidate(); setupTimer = nil
+        // The page has to come back after a restart. It can be turned off in Settings.
+        if Prefs.remote, SMAppService.mainApp.status != .enabled { do { try SMAppService.mainApp.register() } catch { log("login item: \(error)") } }
+        run(); setup.finished = true
     }
 
     private func show(_ s: Side?) {
@@ -136,7 +160,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         let places = NSMenuItem(title: "Tailscale Location", action: nil, keyEquivalent: ""); places.submenu = NSMenu()
         places.submenu!.delegate = self; m.addItem(.separator()); m.addItem(places)
-        m.addItem(.separator()); add("Hide Switch", #selector(toggleSwitch), "w")
+        m.addItem(.separator()); add("Connect Phone…", #selector(connectPhone)); add("Hide Switch", #selector(toggleSwitch), "w")
         add("Settings…", #selector(openSettings), ",")
         m.addItem(.separator()); add("Quit Flipside", #selector(quit), "q")
         return m
@@ -185,6 +209,9 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     @objc private func toggleSwitch() {
         if let s = settings, s.isKeyWindow { s.close() } else if window.isVisible { window.orderOut(nil) } else { showSwitch() }
+    }
+    @objc private func connectPhone() {
+        if running, !Prefs.remote { openSettings() } else { openSetup() }
     }
     @objc private func openSettings() {
         if settings == nil {

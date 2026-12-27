@@ -43,7 +43,15 @@ It also covers the opposite mistake: leaving home with the Mac on Mullvad, where
 
 You need macOS 13 or later, [Mullvad VPN](https://mullvad.net/download/vpn/macos), and [Tailscale](https://tailscale.com/download/mac) with the [Mullvad add-on](https://tailscale.com/kb/1258/mullvad-exit-nodes), both signed in.
 
-**Download**
+**In Terminal**
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/liamliamliamd/flipside/main/install.sh | bash
+```
+
+It checks that both VPNs are ready, lets you pick a city, and installs the latest release. You can [read the script](install.sh) first.
+
+**Or download it**
 
 1. Get `Flipside.zip` from the [latest release](https://github.com/liamliamliamd/flipside/releases/latest) and move Flipside to `/Applications`.
 2. Open it. Flipside isn't notarized by Apple, so macOS blocks it the first time. To allow it, go to **System Settings → Privacy & Security** and click **Open Anyway**.
@@ -60,6 +68,14 @@ cd flipside
 ```
 
 This installs Flipside in `/Applications`.
+
+**Uninstall**
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/liamliamliamd/flipside/main/install.sh | bash -s uninstall
+```
+
+This removes the app, its settings and its log. Mullvad and Tailscale stay as they are.
 
 ## Usage
 
@@ -107,6 +123,7 @@ To check the connection, Flipside contacts `am.i.mullvad.net` and, if that doesn
 | `Sources/` | The Mac app, in Swift. `Switcher.swift` holds the switching and recovery logic. |
 | `remote/` | The web page and the helper that serves it, in Go |
 | `Resources/` | Images, and the watchdog that restores the internet if Mullvad gets stuck |
+| `install.sh` | The Terminal installer |
 | `build.sh` | Builds the app and installs it |
 
 ## License

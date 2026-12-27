@@ -68,7 +68,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if setupWindow == nil {
             let w = NSWindow(contentViewController: NSHostingController(rootView: SetupView(model: setup, choose: { [weak self] ip in self?.choose(ip) }, pauseMullvad: { [weak self] in
                 log("setup: pausing Mullvad"); self?.engine.pauseMullvad()
-            })))
+            }, reconnect: { [weak self] in self?.reconnect() })))
             w.styleMask = [.titled, .closable]; w.title = "Flipside"; w.isReleasedWhenClosed = false; w.center(); setupWindow = w
             linkWatch = remote.$link.receive(on: RunLoop.main).sink { [weak self] in self?.setup.link = $0; self?.advance() }
             skipWatch = setup.$skipped.receive(on: RunLoop.main).sink { [weak self] _ in self?.advance() }
@@ -80,6 +80,11 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         NSApp.activate(ignoringOtherApps: true); setupWindow?.makeKeyAndOrderFront(nil)
     }
+    private func reconnect() {
+        guard !running, !setup.reconnecting else { return }
+        log("setup: reconnecting Tailscale"); setup.reconnecting = true
+        engine.reconnect { [weak self] in self?.setup.reconnecting = false; self?.checkSetup() }
+    }
     private func choose(_ ip: String) {
         guard let p = setup.places.first(where: { $0.ip == ip }) else { return }
         Prefs.d.set(ip, forKey: "exitNode"); setup.facts.hasLocation = true
@@ -88,7 +93,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     private var checking: Bool { setupTimer != nil }
     private func checkSetup() {
-        guard !busy else { return }
+        guard !busy, !setup.reconnecting else { return }     // Tailscale is off for a moment then
         busy = true
         engine.checkSetup { [weak self] f in
             guard let self else { return }

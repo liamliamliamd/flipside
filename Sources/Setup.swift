@@ -20,6 +20,7 @@ final class SetupModel: ObservableObject {
     @Published var places: [Engine.Place] = []
     @Published var chosen = ""      // a Place's ip
     @Published var finished = false
+    @Published var reconnecting = false
 
     func isDone(_ s: SetupStep) -> Bool {
         if skipped.contains(s) { return true }
@@ -36,7 +37,7 @@ final class SetupModel: ObservableObject {
 
 struct SetupView: View {
     @ObservedObject var model: SetupModel
-    let choose: (String) -> Void, pauseMullvad: () -> Void
+    let choose: (String) -> Void, pauseMullvad: () -> Void, reconnect: () -> Void
     @State private var frame = 3
 
     private static let photos: [NSImage] = (0...7).compactMap { Bundle.main.url(forResource: "f\($0)", withExtension: "png").flatMap(NSImage.init(contentsOf:)) }
@@ -109,7 +110,16 @@ struct SetupView: View {
             }
             else { ask("Sign in and turn it on. It doesn't have to stay on after this.", "Open Tailscale", app: "Tailscale") }
         case .location:
-            if !f.hasCities { ask("Turn on the Mullvad add-on for this Mac in Tailscale.", "Show Me How", "https://tailscale.com/kb/1258/mullvad-exit-nodes") }
+            if model.reconnecting { Text("Reconnecting Tailscale…").foregroundStyle(.secondary) }
+            else if !f.hasCities {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Turn on the Mullvad add-on for this Mac in Tailscale.").foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    HStack {
+                        Button("Show Me How") { NSWorkspace.shared.open(URL(string: "https://tailscale.com/kb/1258/mullvad-exit-nodes")!) }.keyboardShortcut(.defaultAction)
+                        Button("I Turned It On", action: reconnect)
+                    }
+                }
+            }
             else { Text("Choose a city.").foregroundStyle(.secondary); picker }
         case .tailRemote:
             if !f.tailRemoteInstalled { ask("Install it to control this Mac from your phone.", "Get TailRemote", "https://tailremote.com", skip: s) }

@@ -59,6 +59,14 @@ final class Engine {
         }
     }
 
+    /// Tailscale may not notice that the add-on was turned on until it reconnects.
+    func reconnect(_ done: @escaping () -> Void) {
+        DispatchQueue.global().async {
+            _ = self.mac.tailscale(["down", "--accept-risk=all"], timeout: 8)
+            _ = self.mac.tailscale(["up"], timeout: 15)
+            DispatchQueue.main.async(execute: done)
+        }
+    }
     func pauseMullvad() { DispatchQueue.global().async { _ = self.mac.mullvad(["disconnect"], timeout: 5) } }
 
     func start() {
